@@ -23,6 +23,25 @@ def render_evaluation(console: Console, result: dict[str, Any]) -> None:
         console.print()
         console.print(_metrics_table(metrics, result.get("task")))
 
+    reference = result.get("accuracy_reference")
+    if reference:
+        console.print(
+            f"Test majority-class share: {reference['test_majority_share']:.2%} "
+            f"({reference['scored_rows']} scored rows)"
+        )
+        if "baseline_accuracy" in reference:
+            label = escape(repr(reference["training_majority_label"]))
+            console.print(
+                f"Training-majority baseline accuracy: {reference['baseline_accuracy']:.2%} "
+                f"(always predicts {label})"
+            )
+        else:
+            console.print(f"Training-majority baseline not checked: {reference['reason']}")
+
+    for name, check in result.get("split_checks", {}).items():
+        status = check["status"].replace("_", " ")
+        console.print(f"{name} ({status}): {escape(check['detail'])}")
+
     task = result.get("task")
     if task == "binary_classification":
         _render_binary_extras(console, result)
@@ -149,6 +168,10 @@ def _metrics_table(metrics: dict[str, Any], task: str | None) -> Table:
 
 
 def _render_binary_extras(console: Console, result: dict[str, Any]) -> None:
+    if result.get("per_class"):
+        console.print()
+        console.print(_per_class_table(result["per_class"]))
+
     cm = result.get("confusion_matrix")
     if cm:
         console.print()

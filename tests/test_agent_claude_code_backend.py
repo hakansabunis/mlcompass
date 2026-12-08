@@ -190,11 +190,20 @@ def _render_cli_argv(allowed_tools: list[str]) -> list[str]:
 
 
 def _allowed_tools_from_argv(argv: list[str]) -> list[str]:
-    """Pull the comma-joined ``--allowedTools`` value out of rendered argv."""
-    if "--allowedTools" not in argv:
-        return []
-    value = argv[argv.index("--allowedTools") + 1]
-    return [part for part in value.split(",") if part]
+    """Pull the comma-joined ``--allowedTools`` value out of rendered argv.
+
+    Older SDKs pass the flag and its value as two arguments; newer ones
+    (0.2.190 on) pass a single ``--allowedTools=value`` argument.
+    """
+    for index, arg in enumerate(argv):
+        if arg == "--allowedTools":
+            value = argv[index + 1]
+        elif arg.startswith("--allowedTools="):
+            value = arg.split("=", 1)[1]
+        else:
+            continue
+        return [part for part in value.split(",") if part]
+    return []
 
 
 def _run_backend_capturing_options(
