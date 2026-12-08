@@ -59,12 +59,12 @@ class EvaluationError(ValueError):
     """Raised on bad inputs or unsupported formats."""
 
 
-def load_results(path: Path | str) -> pd.DataFrame:
+def load_results(path: Path | str, *, group_col: str | None = None) -> pd.DataFrame:
     """Read a results file by extension."""
     path = Path(path)
     suffix = path.suffix.lower()
     if suffix == ".csv":
-        return pd.read_csv(path)
+        return pd.read_csv(path, dtype={group_col: "string"} if group_col else None)
     if suffix == ".parquet":
         return pd.read_parquet(path)
     if suffix in (".xlsx", ".xls"):
@@ -87,6 +87,10 @@ def evaluate(
     task: str | None = None,
     hard_examples_k: int = 5,
     threshold_grid: tuple[float, ...] = DEFAULT_THRESHOLD_GRID,
+    train: pd.DataFrame | None = None,
+    train_target_col: str | None = None,
+    group_col: str | None = None,
+    time_col: str | None = None,
 ) -> dict[str, Any]:
     """Run the right evaluation for the inferred task.
 
@@ -98,6 +102,10 @@ def evaluate(
             the values of the detected columns.
         hard_examples_k: How many worst-error rows to surface.
         threshold_grid: Thresholds to sweep for binary classification.
+        train: Optional training table for a train-fitted constant baseline and split checks.
+        train_target_col: Training label column. Defaults to the evaluation label column.
+        group_col: Shared column whose values must be disjoint between train and test.
+        time_col: Shared timestamp column for a strictly chronological holdout.
 
     Returns:
         Structured dict with keys: ``path``, ``task``, ``rows``,
@@ -143,6 +151,16 @@ def evaluate(
     else:
         raise EvaluationError(f"Unknown task type: {inferred}")
 
+    if inferred in {"binary_classification", "multiclass_classification"}:
+        columns = [y_true_col, y_pred_col]
+        if inferred == "binary_classification":
+            columns.append(y_prob_col)
+        scored = df[list(dict.fromkeys(col for col in columns if col is not None))].dropna()
+        result["accuracy_reference"] = _accuracy_reference(
+            scored[y_true_col], train, train_target_col or y_true_col
+        )
+    result["split_checks"] = _split_checks(df, train, group_col, time_col)
+
     result["task"] = inferred
     result["rows"] = int(len(df))
     result["columns"] = {
@@ -170,6 +188,85 @@ def evaluate(
         )
 
     return result
+
+
+def _accuracy_reference(
+    labels: pd.Series, train: pd.DataFrame | None, target_col: str
+) -> dict[str, Any]:
+    reference: dict[str, Any] = {
+        "scored_rows": len(labels),
+        "test_majority_share": float(labels.value_counts().max() / len(labels)),
+    }
+    if train is None or target_col not in train or train[target_col].dropna().empty:
+        reference["reason"] = "Training labels are unavailable."
+        return reference
+    counts = train[target_col].value_counts()
+    tied = counts[counts == counts.max()].index
+    label = min(tied, key=_label_sort_key)
+    matches = labels.eq(label)
+    if ((labels.map(_scalar_text) == _scalar_text(label)) & ~matches).any():
+        reference["reason"] = "Training-majority label has a different type in the test labels."
+        return reference
+    reference["training_majority_label"] = _serialize_label(label)
+    reference["baseline_accuracy"] = float(matches.mean())
+    return reference
+
+
+def _scalar_text(value: Any) -> str:
+    # A nullable numeric ID column may be read as floats by spreadsheet readers.
+    if isinstance(value, (float, np.floating)) and value.is_integer():
+        return str(int(value))
+    return str(value)
+
+
+def _split_checks(
+    test: pd.DataFrame,
+    train: pd.DataFrame | None,
+    group_col: str | None,
+    time_col: str | None,
+) -> dict[str, dict[str, Any]]:
+    checks: dict[str, dict[str, Any]] = {}
+    for kind, column in (("Group overlap", group_col), ("Time order", time_col)):
+        if column is None:
+            checks[kind] = {"status": "not_checked", "detail": "No column specified."}
+            continue
+        if train is None or column not in train or column not in test:
+            checks[kind] = {
+                "status": "not_checked",
+                "detail": f"Column {column!r} is required in both tables.",
+            }
+            continue
+        left, right = train[column], test[column]
+        if kind == "Time order":
+            # Numeric values need an explicit datetime encoding to establish units.
+            left = pd.to_datetime(left.astype("string"), errors="coerce", utc=True)
+            right = pd.to_datetime(right.astype("string"), errors="coerce", utc=True)
+            train_end, test_start = left.max(), right.min()
+            bounds_available = pd.notna(train_end) and pd.notna(test_start)
+            finding = bounds_available and train_end >= test_start
+            detail = (
+                "Latest training timestamp is at or after the earliest test timestamp."
+                if finding
+                else "All observed training timestamps precede the test timestamps."
+            )
+            if not bounds_available:
+                detail = "Could not compare training and test timestamps."
+        else:
+            left = left.map(_scalar_text, na_action="ignore").astype("string")
+            right = right.map(_scalar_text, na_action="ignore").astype("string")
+            left = left.mask(left.str.strip().eq(""))
+            right = right.mask(right.str.strip().eq(""))
+            overlap = len(set(left.dropna()) & set(right.dropna()))
+            finding = overlap > 0
+            detail = f"{overlap} distinct overlapping groups in {column!r}."
+        incomplete = left.empty or right.empty or left.isna().any() or right.isna().any()
+        if incomplete:
+            detail += " One or both tables contain missing or unusable split values, or no rows."
+        checks[kind] = {
+            "status": "finding" if finding else "incomplete" if incomplete else "checked",
+            "detail": detail,
+        }
+    return checks
 
 
 def _detect_leakage_smell_metric(
@@ -326,6 +423,17 @@ def _evaluate_binary(
     return {
         "metrics": metrics,
         "confusion_matrix": confusion,
+        "per_class": [
+            {
+                "label": _serialize_label(label),
+                "support": int((y_true == value).sum()),
+                **{key: class_metrics[key] for key in ("precision", "recall", "f1")},
+            }
+            for value, label, class_metrics in (
+                (0, negative_label, _binary_metrics(1 - y_true, 1 - y_pred)),
+                (1, positive_label, metrics),
+            )
+        ],
         "positive_label": _serialize_label(positive_label),
         "negative_label": _serialize_label(negative_label),
         "threshold_sweep": sweep,

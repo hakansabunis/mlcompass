@@ -14,6 +14,60 @@ from click.testing import CliRunner
 from mlcompass.cli import cli
 from mlcompass.context import ProjectContext
 
+
+@pytest.mark.parametrize(
+    ("test_group", "test_time", "group_status", "time_status"),
+    [
+        ("002", "2026-01-02", "checked", "checked"),
+        ("001", "2026-01-01", "finding", "finding"),
+        ("002", "unknown", "checked", "incomplete"),
+    ],
+)
+def test_evaluate_split_and_training_baseline(
+    tmp_path: Path,
+    test_group: str,
+    test_time: str,
+    group_status: str,
+    time_status: str,
+) -> None:
+    evaluation = tmp_path / "test.csv"
+    training = tmp_path / "train.csv"
+    training.write_text("label,customer,at\n1,001,2026-01-01\n", encoding="utf-8")
+    pd.DataFrame(
+        {
+            "y_true": [0] * 99 + [1],
+            "y_pred": [0] * 100,
+            "customer": [test_group] * 100,
+            "at": [test_time] * 100,
+        }
+    ).to_csv(evaluation, index=False)
+
+    runner = CliRunner()
+    with runner.isolated_filesystem(temp_dir=tmp_path):
+        result = runner.invoke(
+            cli,
+            [
+                "evaluate",
+                str(evaluation),
+                "--train",
+                str(training),
+                "--train-target",
+                "label",
+                "--group-col",
+                "customer",
+                "--time-col",
+                "at",
+            ],
+            terminal_width=200,
+        )
+    assert result.exit_code == 0, result.output
+    assert "Test majority-class share: 99.00% (100 scored rows)" in result.output
+    assert "Training-majority baseline accuracy: 1.00%" in result.output
+    assert "Per-class metrics" in result.output
+    assert f"Group overlap ({group_status})" in result.output
+    assert f"Time order ({time_status})" in result.output
+
+
 # --------------------------------------------------------------------------- #
 # Fixtures                                                                    #
 # --------------------------------------------------------------------------- #

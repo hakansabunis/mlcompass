@@ -15,6 +15,30 @@ from mlcompass.tools.evaluation import (
     load_results,
 )
 
+
+@pytest.mark.parametrize(
+    ("train_id", "test_id", "status"),
+    [(7, "7", "finding"), (7.0, "7", "finding"), (7, "007", "checked"), (7, " ", "incomplete")],
+)
+def test_group_overlap_across_reader_types(train_id, test_id, status):
+    train = pd.DataFrame({"customer": [train_id]})
+    test = pd.DataFrame({"customer": [test_id, test_id], "y_true": [0, 1], "y_pred": [0, 1]})
+    report = evaluate(test, train=train, group_col="customer")
+    assert report["split_checks"]["Group overlap"]["status"] == status
+
+
+@pytest.mark.parametrize(("majority_label", "expected_accuracy"), [("1", None), (2, 0.0)])
+def test_majority_baseline_distinguishes_type_mismatch_from_unseen_class(
+    majority_label, expected_accuracy
+):
+    train = pd.DataFrame({"y_true": [majority_label]})
+    test = pd.DataFrame({"y_true": [0, 1], "y_pred": [0, 1]})
+    reference = evaluate(test, train=train)["accuracy_reference"]
+    assert reference.get("baseline_accuracy") == expected_accuracy
+    if expected_accuracy is None:
+        assert "different type" in reference["reason"]
+
+
 # --------------------------------------------------------------------------- #
 # Helpers                                                                     #
 # --------------------------------------------------------------------------- #

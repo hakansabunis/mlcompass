@@ -544,6 +544,26 @@ Config differences
 
 ## Example — `evaluate` with automatic leakage investigation (v0.7)
 
+For a tabular classification holdout, run the local report with the training
+table and the test predictions:
+
+```bash
+mlcompass evaluate test_predictions.csv --train train.csv --train-target churn \
+  --group-col customer_id --time-col observed_at
+```
+
+The test predictions should contain the observed labels, predictions, and any
+split columns you want checked. Group and timestamp columns must appear in both
+tables. Use the time check for a chronological holdout where every training
+timestamp must precede the earliest test timestamp. The split checks inspect
+the supplied tables regardless of model score and report missing evidence.
+
+The majority-class share describes the scored test rows. The constant baseline
+selects its class from the training labels and measures accuracy on those same
+scored test rows. For example, 99% accuracy on a test set with 99% negatives
+can coincide with zero recall for the positive class. The report shows per-class
+results alongside accuracy. The command runs locally without an LLM API key.
+
 When `evaluate` sees a metric that looks too good to be true (AUC >
 0.995, accuracy > 0.99, or R² > 0.999), it doesn't just warn — it
 runs a **deterministic investigator** that gathers structured

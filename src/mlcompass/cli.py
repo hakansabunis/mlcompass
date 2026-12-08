@@ -1109,6 +1109,19 @@ def _persist_compare_result(
     "results_path",
     type=click.Path(exists=True, dir_okay=False, path_type=Path),
 )
+@click.option(
+    "--train",
+    "train_path",
+    type=click.Path(exists=True, dir_okay=False, path_type=Path),
+    help="Training table used for the baseline and split checks.",
+)
+@click.option(
+    "--train-target", "train_target_col", help="Training label column (defaults to --y-true)."
+)
+@click.option("--group-col", help="Shared group ID column to check for train/test overlap.")
+@click.option(
+    "--time-col", help="Shared timestamp column; all training times must precede test times."
+)
 @click.option("--y-true", "y_true_col", default=None, help="Ground-truth column.")
 @click.option("--y-pred", "y_pred_col", default=None, help="Predicted-label column.")
 @click.option("--y-prob", "y_prob_col", default=None, help="Predicted-probability column (binary).")
@@ -1143,6 +1156,10 @@ def _persist_compare_result(
 )
 def evaluate(
     results_path: Path,
+    train_path: Path | None,
+    train_target_col: str | None,
+    group_col: str | None,
+    time_col: str | None,
     y_true_col: str | None,
     y_pred_col: str | None,
     y_prob_col: str | None,
@@ -1158,7 +1175,8 @@ def evaluate(
 
     try:
         with console.status("[cyan]Loading predictions...[/cyan]", spinner="dots"):
-            df = load_results(results_path)
+            df = load_results(results_path, group_col=group_col)
+            train = load_results(train_path, group_col=group_col) if train_path else None
         with console.status("[cyan]Running evaluation...[/cyan]", spinner="dots"):
             result = run_evaluation(
                 df,
@@ -1167,6 +1185,10 @@ def evaluate(
                 y_prob_col=y_prob_col,
                 task=task,
                 hard_examples_k=hard_examples_k,
+                train=train,
+                train_target_col=train_target_col,
+                group_col=group_col,
+                time_col=time_col,
             )
     except EvaluationError as exc:
         console.print(f"[red]✗ Evaluation failed:[/red] {escape(str(exc))}")
