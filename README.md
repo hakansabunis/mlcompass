@@ -555,7 +555,9 @@ mlcompass evaluate test_predictions.csv --train train.csv --train-target churn \
 The test predictions should contain the observed labels, predictions, and any
 split columns you want checked. Group and timestamp columns must appear in both
 tables. Use the time check for a chronological holdout where every training
-timestamp must precede the earliest test timestamp. The split checks inspect
+timestamp must precede the earliest test timestamp. Use date or datetime values
+such as `2026-01-02` or `2026-01-02T12:00:00Z`. Convert numeric epochs and
+compact numeric dates to this form before running the check. The split checks inspect
 the supplied tables regardless of model score and report missing evidence.
 
 The majority-class share describes the scored test rows. The constant baseline

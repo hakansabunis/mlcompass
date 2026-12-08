@@ -16,6 +16,7 @@ LLM interpreter and the rich renderer key into the same fields.
 from __future__ import annotations
 
 import math
+import re
 from pathlib import Path
 from typing import Any
 
@@ -213,10 +214,20 @@ def _accuracy_reference(
 
 
 def _scalar_text(value: Any) -> str:
-    # A nullable numeric ID column may be read as floats by spreadsheet readers.
+    # Nullable numeric IDs may arrive as floats or as decimal text in a CSV.
     if isinstance(value, (float, np.floating)) and value.is_integer():
         return str(int(value))
-    return str(value)
+    text = str(value).strip()
+    integer_decimal = re.fullmatch(r"(-?(?:0|[1-9][0-9]*))\.0+", text)
+    return integer_decimal[1] if integer_decimal else text
+
+
+def _split_timestamps(values: pd.Series) -> pd.Series:
+    text = values.astype("string").str.strip()
+    # Reject epochs, counters, bare years, and compact numeric dates before pandas
+    # can assign calendar semantics to their spelling.
+    numeric = text.str.fullmatch(r"[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?", na=False)
+    return pd.to_datetime(text.mask(numeric), errors="coerce", utc=True)
 
 
 def _split_checks(
@@ -238,9 +249,7 @@ def _split_checks(
             continue
         left, right = train[column], test[column]
         if kind == "Time order":
-            # Numeric values need an explicit datetime encoding to establish units.
-            left = pd.to_datetime(left.astype("string"), errors="coerce", utc=True)
-            right = pd.to_datetime(right.astype("string"), errors="coerce", utc=True)
+            left, right = _split_timestamps(left), _split_timestamps(right)
             train_end, test_start = left.max(), right.min()
             bounds_available = pd.notna(train_end) and pd.notna(test_start)
             finding = bounds_available and train_end >= test_start
@@ -254,8 +263,8 @@ def _split_checks(
         else:
             left = left.map(_scalar_text, na_action="ignore").astype("string")
             right = right.map(_scalar_text, na_action="ignore").astype("string")
-            left = left.mask(left.str.strip().eq(""))
-            right = right.mask(right.str.strip().eq(""))
+            left = left.mask(left.eq(""))
+            right = right.mask(right.eq(""))
             overlap = len(set(left.dropna()) & set(right.dropna()))
             finding = overlap > 0
             detail = f"{overlap} distinct overlapping groups in {column!r}."

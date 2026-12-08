@@ -16,15 +16,17 @@ from mlcompass.context import ProjectContext
 
 
 @pytest.mark.parametrize(
-    ("test_group", "test_time", "group_status", "time_status"),
+    ("train_group", "test_group", "test_time", "group_status", "time_status"),
     [
-        ("002", "2026-01-02", "checked", "checked"),
-        ("001", "2026-01-01", "finding", "finding"),
-        ("002", "unknown", "checked", "incomplete"),
+        ("001", "002", "2026-01-02", "checked", "checked"),
+        ("001", "001", "2026-01-01", "finding", "finding"),
+        ("001", "002", "unknown", "checked", "incomplete"),
+        ("7.0", "7", "20260102", "finding", "incomplete"),
     ],
 )
 def test_evaluate_split_and_training_baseline(
     tmp_path: Path,
+    train_group: str,
     test_group: str,
     test_time: str,
     group_status: str,
@@ -32,7 +34,7 @@ def test_evaluate_split_and_training_baseline(
 ) -> None:
     evaluation = tmp_path / "test.csv"
     training = tmp_path / "train.csv"
-    training.write_text("label,customer,at\n1,001,2026-01-01\n", encoding="utf-8")
+    training.write_text(f"label,customer,at\n1,{train_group},2026-01-01\n", encoding="utf-8")
     pd.DataFrame(
         {
             "y_true": [0] * 99 + [1],
