@@ -5,6 +5,24 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.11.0] — 2026-12-09
+
+### Added
+
+- `evaluate` reports per-class precision, recall, F1, and support for binary
+  classification. It shows the majority-class share on scored test rows and,
+  with `--train`, the accuracy of a constant baseline selected from training
+  labels. Use `--train-target` when the training label column has another name.
+- `evaluate --train` can check train/test ID overlap with `--group-col` and
+  chronological order with `--time-col` independently of the model score.
+  Both tables must contain the requested column. The report identifies missing
+  or unusable split evidence. These checks run locally without an LLM API key.
+
+### Fixed
+
+- The Claude Code backend permission test reads both SDK encodings of
+  `--allowedTools`, so it checks the rendered allowlist on both SDK versions.
+
 ## [0.10.1] — 2026-11-01
 
 The first release on PyPI since 0.9.0. The `v0.10.0` tag stays as the code
