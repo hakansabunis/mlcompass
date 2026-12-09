@@ -25,9 +25,9 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [0.10.1] — 2026-11-01
 
-The first release on PyPI since 0.9.0. The `v0.10.0` tag stays as the code
-archived with the TSE manuscript and was never uploaded, so this release
-carries everything listed under 0.10.0 below as well as the fixes here.
+Tagged as `v0.10.1` on GitHub. The `v0.10.0` tag stays as the code archived
+with the TSE manuscript, so `v0.10.1` carries everything listed under 0.10.0
+below as well as the fixes here.
 
 ### Changed
 
